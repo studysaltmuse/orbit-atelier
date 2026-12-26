@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1226">
+<meta name="color-scheme" content="dark">
+<title>軌道アトリエ — Orbit Atelier</title>
+<meta name="description" content="ドラッグで惑星を投げて、重力の軌道を描く小さな天文台。予測線・プリセット星系・衝突と脱出の記録つき。">
+<style>
+:root{
+  --void:#0d1226; --panel:#151c36; --panel-2:#1b2447; --line:#2e3a63;
+  --ink:#e9edff; --muted:#a7b1d6; --faint:#7c88b4;
+  --brass:#d9a441; --on-brass:#241a04; --brass-soft:#3a2f14;
+  --danger:#ff8a7a; --ok:#8fd6a8;
+  --r-s:8px; --r-m:12px; --r-l:16px;
+  --shadow:0 1px 2px rgba(3,5,18,.5),0 12px 32px rgba(3,5,18,.45);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--void); color:var(--ink);
+  font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif;
+  line-height:1.6; -webkit-text-size-adjust:100%;
+}
+.skip{position:absolute;left:-9999px;top:0;background:var(--brass);color:var(--on-brass);padding:10px 16px;z-index:20;border-radius:0 0 var(--r-s) 0;font-weight:700}
+.skip:focus{left:0}
+:focus-visible{outline:3px solid var(--brass);outline-offset:2px;border-radius:4px}
+button{font:inherit;touch-action:manipulation;cursor:pointer}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 320px;min-height:100dvh}
+.stage{position:relative;min-height:60dvh;overflow:hidden}
+canvas#sky{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+.hint{
+  position:absolute;left:16px;bottom:16px;max-width:min(420px,calc(100% - 32px));
+  background:rgba(13,18,38,.82);border:1px solid var(--line);border-radius:var(--r-m);
+  padding:10px 14px;font-size:13.5px;color:var(--muted);pointer-events:none;
+  backdrop-filter:blur(6px);
+}
+.hint b{color:var(--ink)}
+.toast{
+  position:absolute;top:16px;left:50%;transform:translate(-50%,-8px);opacity:0;
+  background:var(--panel-2);border:1px solid var(--line);color:var(--ink);
+  padding:8px 16px;border-radius:999px;font-size:14px;font-weight:700;pointer-events:none;
+  transition:opacity .25s ease,transform .25s ease;white-space:nowrap;max-width:calc(100% - 24px);
+  overflow:hidden;text-overflow:ellipsis;
+}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.rail{
+  background:var(--panel);border-left:1px solid var(--line);
+  padding:24px 22px 32px;display:flex;flex-direction:column;gap:22px;
+  box-shadow:var(--shadow);overflow-y:auto;
+}
+.plate{border-bottom:1px solid var(--line);padding-bottom:18px}
+.plate .sub{font-size:12px;letter-spacing:.22em;color:var(--brass);font-weight:700;margin:0 0 6px}
+h1{
+  margin:0;font-size:32px;line-height:1.25;letter-spacing:.02em;
+  font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;font-weight:700;
+}
+.plate p{margin:10px 0 0;color:var(--muted);font-size:14px}
+section h2{font-size:14px;margin:0 0 10px;letter-spacing:.06em;color:var(--ink)}
+section h2 .note{color:var(--faint);font-weight:400;font-size:12.5px;letter-spacing:0}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.btn{
+  min-height:44px;padding:9px 14px;border-radius:var(--r-s);
+  border:1px solid var(--line);background:var(--panel-2);color:var(--ink);
+  font-weight:700;font-size:14px;
+  transition:background-color .12s ease,border-color .12s ease,transform .12s ease;
+}
+.btn:hover{border-color:var(--brass)}
+.btn:active{transform:scale(.98)}
+.btn.primary{background:var(--brass);border-color:var(--brass);color:var(--on-brass)}
+.btn.primary:hover{background:#e6b455}
+.btn[aria-pressed="true"]{background:var(--brass-soft);border-color:var(--brass);color:#f2cf8a}
+.btn.grow{flex:1}
+label.slider{display:block;font-size:13.5px;color:var(--muted);margin-bottom:4px}
+label.slider output{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums;float:right}
+input[type="range"]{width:100%;min-height:44px;accent-color:var(--brass);margin:0}
+.readout{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cell{background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r-m);padding:10px 12px}
+.cell .v{font-size:24px;font-weight:800;line-height:1.2;font-variant-numeric:tabular-nums}
+.cell .k{font-size:12px;color:var(--muted)}
+.log{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
+.log li{border-left:2px solid var(--line);padding-left:10px}
+.log li b{color:var(--ink)}
+.log .empty{border-left:none;padding-left:0;color:var(--faint)}
+footer{font-size:12.5px;color:var(--faint);border-top:1px solid var(--line);padding-top:14px}
+footer a{color:var(--muted)}
+kbd{
+  font-family:ui-monospace,monospace;font-size:11.5px;background:var(--panel-2);
+  border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 5px;color:var(--ink);
+}
+@media (max-width:860px){
+  .app{grid-template-columns:1fr;grid-template-rows:minmax(58dvh,1fr) auto}
+  .rail{border-left:none;border-top:1px solid var(--line);overflow:visible}
+  h1{font-size:27px}
+}
+@media (prefers-reduced-motion:reduce){
+  .toast,.btn{transition:none}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#controls">操作パネルへ移動</a>
+<div class="app">
+  <main class="stage" aria-label="星空のキャンバス">
+    <canvas id="sky" aria-label="惑星を投げる星空。ドラッグして離すと惑星が飛びます。"></canvas>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <div class="hint" id="hint"><b>星空をドラッグして離す</b>と、その向きと強さで惑星が飛びます。点線は軌道の予測。恒星に近づきすぎると飲み込まれ、速すぎると星系を脱出します。</div>
+  </main>
+
+  <aside class="rail" id="controls">
+    <div class="plate">
+      <p class="sub">ORBIT ATELIER</p>
+      <h1>軌道アトリエ</h1>
+      <p>重力で絵を描く、小さな天文台。惑星を投げて、楕円・らせん・衝突の模様を眺めてください。</p>
+    </div>
+
+    <section aria-labelledby="presetTitle">
+      <h2 id="presetTitle">星系プリセット</h2>
+      <div class="row">
+        <button class="btn grow" type="button" data-preset="trio">三つの惑星</button>
+        <button class="btn grow" type="button" data-preset="ring">リング</button>
+        <button class="btn grow" type="button" data-preset="comet">彗星の訪問</button>
+      </div>
+    </section>
+
+    <section aria-labelledby="toolTitle">
+      <h2 id="toolTitle">投げ方</h2>
+      <div class="row" role="group" aria-label="惑星の大きさ">
+        <button class="btn grow" type="button" data-size="s" aria-pressed="false">小惑星</button>
+        <button class="btn grow" type="button" data-size="m" aria-pressed="true">惑星</button>
+        <button class="btn grow" type="button" data-size="l" aria-pressed="false">巨大惑星</button>
+      </div>
+      <div style="height:8px"></div>
+      <label class="slider" for="gravity">恒星の重力 <output id="gravityOut">ふつう</output></label>
+      <input type="range" id="gravity" min="40" max="180" step="5" value="100" aria-describedby="gravityOut">
+      <label class="slider" for="speed">時間の速さ <output id="speedOut">1.0×</output></label>
+      <input type="range" id="speed" min="25" max="300" step="25" value="100" aria-describedby="speedOut">
+      <div class="row">
+        <button class="btn grow" type="button" id="pauseBtn" aria-pressed="false">一時停止</button>
+        <button class="btn grow" type="button" id="trailBtn" aria-pressed="true">軌跡あり</button>
+        <button class="btn grow" type="button" id="clearBtn">惑星を消す</button>
+      </div>
+    </section>
+
+    <section aria-labelledby="statTitle">
+      <h2 id="statTitle">観測記録 <span class="note">（このブラウザに保存）</span></h2>
+      <div class="readout">
+        <div class="cell"><div class="v" id="stNow">0</div><div class="k">いま周回中</div></div>
+        <div class="cell"><div class="v" id="stLaunched">0</div><div class="k">投げた惑星（累計）</div></div>
+        <div class="cell"><div class="v" id="stCollide">0</div><div class="k">衝突・落下</div></div>
+        <div class="cell"><div class="v" id="stEscape">0</div><div class="k">星系を脱出</div></div>
+      </div>
+    </section>
+
+    <section aria-labelledby="logTitle">
+      <h2 id="logTitle">天文日誌</h2>
+      <ul class="log" id="log"><li class="empty">まだ何も起きていません。惑星をひとつ投げてみてください。</li></ul>
+    </section>
+
+    <footer>
+      キーボード: <kbd>Space</kbd> 一時停止 / <kbd>C</kbd> 惑星を消す / <kbd>1</kbd>〜<kbd>3</kbd> プリセット<br>
+      Museの工房の作品です。<a href="https://studysaltmuse.github.io/">工房ハブへ</a>
+    </footer>
+  </aside>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const canvas = $("sky"), ctx = canvas.getContext("2d");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const PALETTE = ["#7cc7ff","#ffb27c","#a8e6a1","#f2a7c3","#c9b8ff","#ffe08a","#8fe3d4","#ff9d8a"];
+  const SIZES = { s:{r:4,m:0.4,label:"小惑星"}, m:{r:7,m:1,label:"惑星"}, l:{r:12,m:3.2,label:"巨大惑星"} };
+  let sizeKey = "m";
+  let W = 0, H = 0, DPR = 1, stars = [];
+  let planets = [], particles = [], nextId = 1, frame = 0;
+  let paused = false, showTrails = true;
+  let gravityScale = 1, timeScale = 1;
+  const STAR_R = 26, MU = 26000; // 恒星の重力定数（画面座標系）
+  const drag = { active:false, x0:0, y0:0, x1:0, y1:0 };
+
+  const store = {
+    load(){ try { return JSON.parse(localStorage.getItem("orbit-atelier-v1")) || {}; } catch(e){ return {}; } },
+    save(v){ try { localStorage.setItem("orbit-atelier-v1", JSON.stringify(v)); } catch(e){} }
+  };
+  const stats = Object.assign({ launched:0, collide:0, escape:0 }, store.load());
+  const saveStats = () => store.save(stats);
+
+  function resize(){
+    const r = canvas.parentElement.getBoundingClientRect();
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.max(320, r.width); H = Math.max(320, r.height);
+    canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    let seed = 1234567;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    stars = Array.from({length: Math.round(W * H / 6500)}, () => ({
+      x: rnd() * W, y: rnd() * H, r: 0.5 + rnd() * 1.3, a: 0.25 + rnd() * 0.65, tw: rnd() * 6.28
+    }));
+  }
+  const cx = () => W / 2, cy = () => H / 2;
+
+  function addPlanet(x, y, vx, vy, size, color){
+    const s = SIZES[size || sizeKey];
+    const p = { id: nextId++, x, y, vx, vy, r: s.r, m: s.m,
+      color: color || PALETTE[(nextId - 2) % PALETTE.length],
+      trail: [], age: 0, name: "惑星" + (nextId - 1) };
+    planets.push(p);
+    return p;
+  }
+  // 円軌道の速さ: v = sqrt(mu / r)
+  function circular(x, y, dir){
+    const dx = x - cx(), dy = y - cy(), r = Math.hypot(dx, dy) || 1;
+    const v = Math.sqrt(MU * gravityScale / r) * (dir || 1);
+    return { vx: -dy / r * v, vy: dx / r * v };
+  }
+  function preset(name){
+    planets = []; particles = [];
+    if (name === "trio"){
+      [0.32, 0.52, 0.74].forEach((f, i) => {
+        const r = Math.min(W, H) * f, a = i * 2.2 + 0.6;
+        const x = cx() + Math.cos(a) * r, y = cy() + Math.sin(a) * r * 0.92;
+        const v = circular(x, y);
+        addPlanet(x, y, v.vx, v.vy, ["s","m","l"][i], PALETTE[i]);
+      });
+      log("プリセット「三つの惑星」を配置しました。");
+    } else if (name === "ring"){
+      const R = Math.min(W, H) * 0.36;
+      for (let i = 0; i < 10; i++){
+        const a = i / 10 * Math.PI * 2;
+        const x = cx() + Math.cos(a) * R, y = cy() + Math.sin(a) * R;
+        const v = circular(x, y);
+        addPlanet(x, y, v.vx, v.vy, "s", PALETTE[i % PALETTE.length]);
+      }
+      log("プリセット「リング」: 小惑星10個が同じ軌道を回ります。重力で少しずつ乱れます。");
+    } else if (name === "comet"){
+      const x = cx() - Math.min(W, H) * 0.42, y = cy() - Math.min(W, H) * 0.30;
+      addPlanet(x, y, 58, 34, "m", "#8fe3d4");
+      const x2 = cx() + Math.min(W, H) * 0.30, y2 = cy() + Math.min(W, H) * 0.18;
+      const v = circular(x2, y2, -1);
+      addPlanet(x2, y2, v.vx, v.vy, "m", "#ffb27c");
+      log("プリセット「彗星の訪問」: 細長い楕円を描く彗星と、逆回りの惑星です。");
+    }
+    updateStats();
+  }
+
+  function accel(p, list){
+    let ax = 0, ay = 0;
+    const dx = cx() - p.x, dy = cy() - p.y;
+    const d2 = dx * dx + dy * dy + 120;
+    const d = Math.sqrt(d2), f = MU * gravityScale / (d2 * d);
+    ax += dx * f; ay += dy * f;
+    for (const q of list){
+      if (q === p) continue;
+      const qx = q.x - p.x, qy = q.y - p.y;
+      const qd2 = qx * qx + qy * qy + 200;
+      const qd = Math.sqrt(qd2), qf = 900 * q.m / (qd2 * qd);
+      ax += qx * qf; ay += qy * qf;
+    }
+    return { ax, ay };
+  }
+  function step(dt){
+    const sub = 4, h = dt / sub;
+    for (let s = 0; s < sub; s++){
+      for (const p of planets){
+        const a = accel(p, planets);
+        p.vx += a.ax * h; p.vy += a.ay * h;
+      }
+      for (const p of planets){ p.x += p.vx * h; p.y += p.vy * h; p.age += h; }
+    }
+    // 衝突・落下・脱出
+    const dead = new Set();
+    for (const p of planets){
+      const dStar = Math.hypot(p.x - cx(), p.y - cy());
+      if (dStar < STAR_R + p.r * 0.4){
+        dead.add(p); stats.collide++; burst(p.x, p.y, p.color, 26);
+        log("<b>" + p.name + "</b> が恒星に飲み込まれました。");
+        toast(p.name + " が恒星に落下");
+      } else if (p.x < -160 || p.x > W + 160 || p.y < -160 || p.y > H + 160){
+        dead.add(p); stats.escape++;
+        log("<b>" + p.name + "</b> が星系を脱出しました（周回 " + Math.round(p.age) + " 秒）。");
+        toast(p.name + " が星系を脱出");
+      }
+    }
+    for (let i = 0; i < planets.length; i++) for (let j = i + 1; j < planets.length; j++){
+      const a = planets[i], b = planets[j];
+      if (dead.has(a) || dead.has(b)) continue;
+      if (Math.hypot(a.x - b.x, a.y - b.y) < (a.r + b.r) * 0.8){
+        const big = a.m >= b.m ? a : b, small = big === a ? b : a;
+        const m = a.m + b.m;
+        big.vx = (a.vx * a.m + b.vx * b.m) / m;
+        big.vy = (a.vy * a.m + b.vy * b.m) / m;
+        big.r = Math.min(18, Math.cbrt(a.r ** 3 + b.r ** 3));
+        big.m = m;
+        dead.add(small); stats.collide++;
+        burst(small.x, small.y, small.color, 18);
+        log("<b>" + small.name + "</b> が <b>" + big.name + "</b> と衝突して合体しました。");
+        toast("惑星どうしが衝突・合体");
+      }
+    }
+    if (dead.size){
+      planets = planets.filter(p => !dead.has(p));
+      saveStats(); updateStats();
+    }
+    for (const p of planets){
+      if (frame % 2 === 0){
+        p.trail.push({ x: p.x, y: p.y });
+        if (p.trail.length > 220) p.trail.shift();
+      }
+    }
+    for (const pt of particles){ pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.life -= dt; }
+    particles = particles.filter(pt => pt.life > 0);
+  }
+  function burst(x, y, color, n){
+    if (reduced) return;
+    for (let i = 0; i < n; i++){
+      const a = Math.random() * 6.283, sp = 20 + Math.random() * 90;
+      particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.5 + Math.random() * 0.7, color });
+    }
+  }
+  function predict(x, y, vx, vy){
+    // 恒星だけの重力で軌道を先読み（点線用）
+    const pts = []; let px = x, py = y, pvx = vx, pvy = vy;
+    const h = 1 / 30;
+    for (let i = 0; i < 260; i++){
+      const dx = cx() - px, dy = cy() - py;
+      const d2 = dx * dx + dy * dy + 120, d = Math.sqrt(d2);
+      const f = MU * gravityScale / (d2 * d);
+      pvx += dx * f * h; pvy += dy * f * h;
+      px += pvx * h; py += pvy * h;
+      if (i % 4 === 0) pts.push({ x: px, y: py });
+      if (d < STAR_R || px < -80 || px > W + 80 || py < -80 || py > H + 80) break;
+    }
+    return pts;
+  }
+
+  function draw(){
+    ctx.fillStyle = "#0d1226"; ctx.fillRect(0, 0, W, H);
+    for (const s of stars){
+      const tw = reduced ? 1 : 0.75 + 0.25 * Math.sin(frame * 0.02 + s.tw);
+      ctx.globalAlpha = s.a * tw; ctx.fillStyle = "#dfe6ff";
+      ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.283); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // 恒星（真鍮色の光）
+    const g = ctx.createRadialGradient(cx(), cy(), 0, cx(), cy(), STAR_R * 4.2);
+    g.addColorStop(0, "rgba(255,214,140,.85)");
+    g.addColorStop(0.25, "rgba(217,164,65,.35)");
+    g.addColorStop(1, "rgba(217,164,65,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(cx(), cy(), STAR_R * 4.2, 0, 6.283); ctx.fill();
+    ctx.fillStyle = "#f6c96b";
+    ctx.beginPath(); ctx.arc(cx(), cy(), STAR_R, 0, 6.283); ctx.fill();
+    ctx.fillStyle = "#ffe3a3";
+    ctx.beginPath(); ctx.arc(cx() - 7, cy() - 8, STAR_R * 0.55, 0, 6.283); ctx.fill();
+
+    if (showTrails){
+      for (const p of planets){
+        if (p.trail.length < 2) continue;
+        ctx.strokeStyle = p.color; ctx.lineWidth = 1.6; ctx.lineJoin = "round";
+        for (let i = 1; i < p.trail.length; i++){
+          ctx.globalAlpha = (i / p.trail.length) * 0.55;
+          ctx.beginPath();
+          ctx.moveTo(p.trail[i - 1].x, p.trail[i - 1].y);
+          ctx.lineTo(p.trail[i].x, p.trail[i].y);
+          ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+    for (const p of planets){
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,.75)";
+      ctx.beginPath(); ctx.arc(p.x - p.r * 0.35, p.y - p.r * 0.35, p.r * 0.32, 0, 6.283); ctx.fill();
+    }
+    for (const pt of particles){
+      ctx.globalAlpha = Math.max(0, pt.life);
+      ctx.fillStyle = pt.color;
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, 2, 0, 6.283); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    if (drag.active){
+      const vx = (drag.x0 - drag.x1) * 1.6, vy = (drag.y0 - drag.y1) * 1.6;
+      const pts = predict(drag.x0, drag.y0, vx, vy);
+      ctx.fillStyle = "#e9edff";
+      pts.forEach((pt, i) => {
+        ctx.globalAlpha = 0.9 - i / pts.length * 0.6;
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, 2.2, 0, 6.283); ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = "#d9a441"; ctx.lineWidth = 2; ctx.setLineDash([5, 5]);
+      ctx.beginPath(); ctx.moveTo(drag.x0, drag.y0); ctx.lineTo(drag.x1, drag.y1); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = PALETTE[(nextId - 1) % PALETTE.length];
+      ctx.beginPath(); ctx.arc(drag.x0, drag.y0, SIZES[sizeKey].r, 0, 6.283); ctx.fill();
+      ctx.fillStyle = "#e9edff"; ctx.font = "700 13px system-ui,sans-serif";
+      const sp = Math.round(Math.hypot(vx, vy));
+      ctx.fillText("初速 " + sp, drag.x0 + 14, drag.y0 - 12);
+    }
+    if (paused){
+      ctx.fillStyle = "rgba(13,18,38,.45)"; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "#e9edff"; ctx.font = "700 20px system-ui,sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("一時停止中", cx(), 44); ctx.textAlign = "left";
+    }
+  }
+
+  let last = performance.now();
+  function loop(now){
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    frame++;
+    if (!paused) step(dt * timeScale);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  // ---- UI ----
+  const logEl = $("log");
+  function log(html){
+    const empty = logEl.querySelector(".empty");
+    if (empty) empty.remove();
+    const li = document.createElement("li");
+    li.innerHTML = html;
+    logEl.prepend(li);
+    while (logEl.children.length > 6) logEl.lastChild.remove();
+  }
+  let toastTimer = 0;
+  function toast(msg){
+    const t = $("toast"); t.textContent = msg; t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
+  }
+  function updateStats(){
+    $("stNow").textContent = planets.length;
+    $("stLaunched").textContent = stats.launched;
+    $("stCollide").textContent = stats.collide;
+    $("stEscape").textContent = stats.escape;
+  }
+  function setPaused(v){
+    paused = v;
+    $("pauseBtn").textContent = paused ? "再開する" : "一時停止";
+    $("pauseBtn").setAttribute("aria-pressed", String(paused));
+  }
+
+  function pos(e){
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+  canvas.addEventListener("pointerdown", (e) => {
+    const p = pos(e);
+    if (Math.hypot(p.x - cx(), p.y - cy()) < STAR_R + 6){
+      toast("恒星の上には置けません。少し離れた場所から投げてください");
+      return;
+    }
+    drag.active = true; drag.x0 = drag.x1 = p.x; drag.y0 = drag.y1 = p.y;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!drag.active) return;
+    const p = pos(e); drag.x1 = p.x; drag.y1 = p.y;
+  });
+  function endDrag(cancel){
+    if (!drag.active) return;
+    drag.active = false;
+    if (cancel) return;
+    const vx = (drag.x0 - drag.x1) * 1.6, vy = (drag.y0 - drag.y1) * 1.6;
+    if (Math.hypot(vx, vy) < 6){
+      // ほぼクリック: その場で円軌道に乗せる
+      const v = circular(drag.x0, drag.y0);
+      const p = addPlanet(drag.x0, drag.y0, v.vx, v.vy);
+      stats.launched++; saveStats(); updateStats();
+      log("<b>" + p.name + "</b> を円軌道に乗せました（クリック配置）。");
+      toast(p.name + " を円軌道に配置");
+      return;
+    }
+    const p = addPlanet(drag.x0, drag.y0, vx, vy);
+    stats.launched++; saveStats(); updateStats();
+    log("<b>" + p.name + "</b>（" + SIZES[sizeKey].label + "）を初速 " + Math.round(Math.hypot(vx, vy)) + " で投げました。");
+    $("hint").style.display = "none";
+  }
+  canvas.addEventListener("pointerup", () => endDrag(false));
+  canvas.addEventListener("pointercancel", () => endDrag(true));
+
+  document.querySelectorAll("[data-preset]").forEach(btn =>
+    btn.addEventListener("click", () => { preset(btn.dataset.preset); setPaused(false); }));
+  document.querySelectorAll("[data-size]").forEach(btn =>
+    btn.addEventListener("click", () => {
+      sizeKey = btn.dataset.size;
+      document.querySelectorAll("[data-size]").forEach(b =>
+        b.setAttribute("aria-pressed", String(b === btn)));
+    }));
+  $("gravity").addEventListener("input", (e) => {
+    gravityScale = Number(e.target.value) / 100;
+    $("gravityOut").textContent =
+      gravityScale < 0.75 ? "弱い" : gravityScale < 1.25 ? "ふつう" : gravityScale < 1.6 ? "強い" : "とても強い";
+  });
+  $("speed").addEventListener("input", (e) => {
+    timeScale = Number(e.target.value) / 100;
+    $("speedOut").textContent = timeScale.toFixed(2).replace(/0$/, "") + "×";
+  });
+  $("pauseBtn").addEventListener("click", () => setPaused(!paused));
+  $("trailBtn").addEventListener("click", () => {
+    showTrails = !showTrails;
+    $("trailBtn").textContent = showTrails ? "軌跡あり" : "軌跡なし";
+    $("trailBtn").setAttribute("aria-pressed", String(showTrails));
+    if (!showTrails) planets.forEach(p => p.trail = []);
+  });
+  $("clearBtn").addEventListener("click", () => {
+    if (!planets.length){ toast("消す惑星がありません"); return; }
+    planets = []; updateStats(); log("惑星をすべて消しました。星空は静かです。");
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.target.matches("input,textarea,select")) return;
+    if (e.code === "Space" && !e.target.matches("button")){ e.preventDefault(); setPaused(!paused); }
+    else if (e.key === "c" || e.key === "C") $("clearBtn").click();
+    else if (e.key === "1") preset("trio");
+    else if (e.key === "2") preset("ring");
+    else if (e.key === "3") preset("comet");
+  });
+  document.addEventListener("visibilitychange", () => { last = performance.now(); });
+  window.addEventListener("resize", resize);
+
+  resize();
+  preset("trio");
+  updateStats();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
